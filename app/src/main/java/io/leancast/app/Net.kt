@@ -40,13 +40,20 @@ object Net {
         val isTunnelOrVirtual = nif.isPointToPoint || nif.isVirtual ||
             name.startsWith("tun") || name.startsWith("tap") ||
             name.startsWith("ppp") || name.startsWith("p2p") ||
-            name.startsWith("rmnet") || name.startsWith("dummy")
+            name.startsWith("rmnet") || name.startsWith("r_rmnet") ||
+            name.startsWith("ccmni") || name.startsWith("dummy")
+        val isWifiOrAp = name.startsWith("wlan") || name.startsWith("ap") ||
+            name.startsWith("softap") || name.startsWith("swlan")
         val multicast = runCatching { nif.supportsMulticast() }.getOrDefault(false)
         return when {
-            !isTunnelOrVirtual && multicast && (name.startsWith("eth") || name.startsWith("wlan")) -> 0
-            !isTunnelOrVirtual && multicast -> 1
-            !isTunnelOrVirtual -> 2
-            else -> 3
+            // Car head units (e.g. BYD DiLink) keep an internal eth0 (192.168.195.x) always up;
+            // always prefer Wi-Fi / SoftAP interfaces so phones on the car hotspot discover CVideos.
+            !isTunnelOrVirtual && isWifiOrAp && multicast -> 0
+            !isTunnelOrVirtual && isWifiOrAp -> 1
+            !isTunnelOrVirtual && multicast && name.startsWith("eth") -> 2
+            !isTunnelOrVirtual && multicast -> 3
+            !isTunnelOrVirtual -> 4
+            else -> 5
         }
     }
 }

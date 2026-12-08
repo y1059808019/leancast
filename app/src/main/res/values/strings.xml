@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Pure English copy -->
-    <string name="app_name">LeanCast</string>
-    <string name="app_tagline">Ad-Free DLNA / UPnP Receiver</string>
-    <string name="manufacturer">LeanCast</string>
-    <string name="model_name">LeanCast Receiver</string>
+    <string name="app_name">CVideos</string>
+    <string name="app_tagline">Ad-Free Car DLNA Receiver</string>
+    <string name="manufacturer">CVideos</string>
+    <string name="model_name">CVideos Car Receiver</string>
 
     <string name="notif_channel">Cast Receiver</string>
-    <string name="notif_title">LeanCast Active</string>
+    <string name="notif_title">CVideos Active</string>
     <string name="notif_text">Status: %1$s</string>
 
     <string name="status_service_stopped">OFFLINE</string>
@@ -51,10 +51,10 @@
     <string name="rename_modal_title">Rename Cast Receiver</string>
     <string name="rename_modal_sub">Updates immediately over SSDP without stopping playback</string>
     <string name="rename_presets_label">QUICK D-PAD PRESETS</string>
-    <string name="preset_name_1">Living Room TV</string>
-    <string name="preset_name_2">Bedroom TV</string>
-    <string name="preset_name_3">Studio Projector</string>
-    <string name="preset_name_4">LeanCast</string>
+    <string name="preset_name_1">CVideos</string>
+    <string name="preset_name_2">Car TV</string>
+    <string name="preset_name_3">BYD Qin Pro</string>
+    <string name="preset_name_4">Car Cast</string>
     <string name="btn_save">Save</string>
     <string name="btn_cancel">Cancel</string>
 

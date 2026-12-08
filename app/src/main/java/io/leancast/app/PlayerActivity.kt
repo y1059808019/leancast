@@ -15,6 +15,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -240,9 +241,11 @@ class PlayerActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            // Disable Media3's touch-centric controller; we render a dedicated TV OSD.
+            // Disable Media3's touch-centric controller; we render a dedicated OSD with car touch controls.
             useController = false
             isFocusable = false
+            isClickable = true
+            setOnClickListener { toggleOsdByTouch() }
         }
         root.addView(playerView)
 
@@ -386,6 +389,43 @@ class PlayerActivity : AppCompatActivity() {
                 true
             }
             else -> super.onKeyDown(keyCode, event)
+        }
+    }
+
+    private fun toggleOsdByTouch() {
+        val session = CastBus.session ?: return
+        if (oledDimmed) {
+            wakeFromOledPauseDim()
+            return
+        }
+        if (osdBarsShown && session.state == TransportState.PLAYING) {
+            ui.removeCallbacks(hideBars)
+            hideOsdBarsAnimated()
+        } else {
+            showOsdBars(persistent = session.state != TransportState.PLAYING)
+            if (session.state == TransportState.PAUSED_PLAYBACK) scheduleOledPauseDim()
+        }
+    }
+
+    private fun togglePlayPause() {
+        val session = CastBus.session ?: return
+        flushPendingSeekNow()
+        if (session.state == TransportState.PLAYING) session.pause()
+        else session.resume()
+    }
+
+    private fun cycleSpeedByTouch() {
+        val session = CastBus.session ?: return
+        if (session.isLive()) return
+        session.cyclePlaybackSpeed()?.let { speed ->
+            showOsdBars(persistent = session.state != TransportState.PLAYING)
+            showCenterMessage(
+                iconRes = R.drawable.ic_osd_speed,
+                iconTint = Color.parseColor("#38BDF8"),
+                mainText = OsdFormatter.formatSpeed(speed),
+                subText = getString(R.string.osd_speed_label),
+                persistent = false,
+            )
         }
     }
 
@@ -758,6 +798,26 @@ class PlayerActivity : AppCompatActivity() {
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                 updateThumbPosition(progressBar.progress)
             }
+            setOnTouchListener { v, event ->
+                val session = CastBus.session ?: return@setOnTouchListener false
+                val dur = session.durationMs()
+                if (session.isLive() || dur <= 0L || v.width <= 0) return@setOnTouchListener false
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                        val ratio = (event.x / v.width.toFloat()).coerceIn(0f, 1f)
+                        val target = (dur * ratio).toLong()
+                        refreshProgressUi(overridePosMs = target)
+                        showOsdBars(persistent = session.state != TransportState.PLAYING)
+                        if (event.actionMasked == MotionEvent.ACTION_UP) {
+                            cancelPendingSeek()
+                            seekTracker.recordSeek(target)
+                            session.seekTo(target)
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
         }
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
@@ -835,19 +895,26 @@ class PlayerActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
 
-        // Keycap Legend Rows (VOD vs Live)
-        legendVodRow = buildKeycapLegend(
+        // Touchscreen + TV action bar (VOD vs Live)
+        legendVodRow = buildTouchControlRow(
             listOf(
-                getString(R.string.key_ok) to getString(R.string.legend_play_pause),
-                getString(R.string.key_seek) to getString(R.string.legend_seek),
-                getString(R.string.key_speed) to getString(R.string.legend_speed),
-                getString(R.string.key_back) to getString(R.string.legend_exit),
+                Triple("◀ 15s", "", { seekBy(-15_000L) }),
+                Triple("⏯", getString(R.string.legend_play_pause), { togglePlayPause() }),
+                Triple("15s ▶", "", { seekBy(15_000L) }),
+                Triple("1x", getString(R.string.legend_speed), { cycleSpeedByTouch() }),
+                Triple("✕", getString(R.string.key_back), {
+                    cancelPendingSeek()
+                    CastBus.session?.stop()
+                }),
             ),
         )
-        legendLiveRow = buildKeycapLegend(
+        legendLiveRow = buildTouchControlRow(
             listOf(
-                getString(R.string.key_ok) to getString(R.string.legend_play_pause),
-                getString(R.string.key_back) to getString(R.string.legend_exit),
+                Triple("⏯", getString(R.string.legend_play_pause), { togglePlayPause() }),
+                Triple("✕", getString(R.string.key_back), {
+                    cancelPendingSeek()
+                    CastBus.session?.stop()
+                }),
             ),
         ).apply { visibility = View.GONE }
 
@@ -861,38 +928,43 @@ class PlayerActivity : AppCompatActivity() {
         return bar
     }
 
-    private fun buildKeycapLegend(items: List<Pair<String, String>>): LinearLayout {
+    private fun buildTouchControlRow(items: List<Triple<String, String, () -> Unit>>): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        items.forEachIndexed { idx, (keyLabel, desc) ->
-            val group = LinearLayout(this).apply {
+        items.forEachIndexed { idx, (badgeLabel, desc, action) ->
+            val pill = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-            }
-            group.addView(TextView(this).apply {
-                text = keyLabel
-                setTextColor(Color.parseColor("#F1F5F9"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                setPadding(dp(7), dp(2), dp(7), dp(2))
+                isClickable = true
+                setPadding(dp(14), dp(8), dp(14), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(5).toFloat()
-                    setColor(Color.parseColor("#24FFFFFF"))
-                    setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+                    cornerRadius = dp(10).toFloat()
+                    setColor(Color.parseColor("#2BFFFFFF"))
+                    setStroke(dp(1), Color.parseColor("#44FFFFFF"))
                 }
+                setOnClickListener { action() }
+            }
+            pill.addView(TextView(this).apply {
+                text = badgeLabel
+                setTextColor(Color.parseColor("#38BDF8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = dp(6)
+                if (desc.isNotEmpty()) rightMargin = dp(6)
             })
-            group.addView(TextView(this).apply {
-                text = desc
-                setTextColor(Color.parseColor("#E6E2E8F0"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            })
-            row.addView(group, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                if (idx < items.lastIndex) rightMargin = dp(20)
+            if (desc.isNotEmpty()) {
+                pill.addView(TextView(this).apply {
+                    text = desc
+                    setTextColor(Color.parseColor("#F1F5F9"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                })
+            }
+            row.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (idx < items.lastIndex) rightMargin = dp(12)
             })
         }
         return row
