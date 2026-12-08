@@ -147,6 +147,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         setContentView(root)
+        Net.ensureWifiClientMode(this)
         ReceiverService.start(this)
     }
 
@@ -158,6 +159,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        Net.ensureWifiClientMode(this)
         renderStatus()
         // Restore explicit focus target (e.g. Language card after locale toggle),
         // otherwise prioritize Resume Fullscreen during active playback.

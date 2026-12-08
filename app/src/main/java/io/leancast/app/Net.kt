@@ -1,5 +1,8 @@
 package io.leancast.app
 
+import android.content.Context
+import android.net.wifi.WifiConfiguration
+import android.net.wifi.WifiManager
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -34,6 +37,28 @@ object Net {
 
         candidates.minByOrNull { (nif, _) -> interfaceRank(nif) }
     }.getOrNull()
+
+    /**
+     * Ensures the car head unit is in Wi-Fi client mode (hotspot off, Wi-Fi on)
+     * so it can automatically join the user's phone hotspot for DLNA casting.
+     */
+    @Suppress("DEPRECATION")
+    fun ensureWifiClientMode(context: Context) {
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+        runCatching {
+            val state = WifiManager::class.java.getMethod("getWifiApState").invoke(wifi) as? Int ?: -1
+            if (state == 12 || state == 13) {
+                WifiManager::class.java
+                    .getMethod("setWifiApEnabled", WifiConfiguration::class.java, Boolean::class.javaPrimitiveType)
+                    .invoke(wifi, null, false)
+            }
+        }
+        runCatching {
+            if (!wifi.isWifiEnabled) {
+                wifi.isWifiEnabled = true
+            }
+        }
+    }
 
     private fun interfaceRank(nif: NetworkInterface): Int {
         val name = nif.name.orEmpty().lowercase()
